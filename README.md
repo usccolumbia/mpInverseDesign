@@ -1,4 +1,4 @@
-# Inverse Design of Crystalline Materials via Joint Multi-Property Training
+# Joint Multi-Property Training for High-Throughput Screening of Crystalline Materials
 
 **Authors:** Dipannoy Das Gupta, Ram Linga Reddy Chevva, Sourin Dey, Sadman Sadeed Omee, Ying Feng, Liang Tao, Hossein Erfanshekooh, and Jianjun Hu.
 
@@ -33,14 +33,22 @@ modulus (log10 GPa).
 
 ## What the paper finds
 
-- **Accuracy:** joint training improves only band-gap accuracy; formation
-  energy and bulk modulus are unchanged.
-- **Pareto recovery:** joint training raises recall under the all-minimization
-  reference objective with both heads, but the gain does not hold under three
-  alternative objective directions.
-- **Retrieval:** only the jointly trained embeddings are informative about all
-  three properties at once. Each single-property embedding is strong on its own
-  target and markedly weaker on the other two.
+- **Retrieval:** the clearest effect of joint training is on the learned
+  representation. In nearest-neighbour retrieval from 38,804 unseen structures,
+  only the jointly trained embeddings are informative about all three properties
+  at once. When searching for analogues of a known material, 42% of the
+  neighbours that can be checked match the query on all three properties,
+  against at most 24% (energy head) and 30% (regression head) for the
+  single-property embeddings.
+- **Screening:** under the reference objective, joint training raises recall of
+  the 42 true-front structures of the held-out library from 47% to 62% with the
+  energy head and from 54% to 64% with the regression head, and makes recovery
+  more stable across seeds. Enrichment over random selection stays close to that
+  of single-property training, and a sweep over band-gap and bulk-modulus targets
+  shows that, at equal shortlist size, joint training does not improve
+  energy-head screening at any target.
+- **Accuracy:** joint training lowers prediction error only for band gap;
+  formation energy and bulk modulus are unchanged.
 
 ## Repository layout
 
@@ -66,7 +74,8 @@ data/
 scripts/
   extract_cifs.py             restore the separate CIFs from cifs.json
   build_lmdb/                build the LMDB datasets (run these first)
-  eval/                      Pareto re-scoring and the random-retrieval baseline
+  eval/                      Pareto re-scoring, the random-retrieval baseline,
+                             screening analyses and the analogue search
 docs/
   VALIDATION_BUG.md          why mex_trainer.py differs from upstream
 ```
@@ -348,6 +357,34 @@ python scripts/eval/random_retrieval_multidraw.py \
     --k 30 --draws 2000 --out results/retrieval_random/rerun.json
 ```
 
+### 5. Screening analyses and analogue search
+
+Needs the held-out predictions of step 2 for every variant and seed, and the
+retrieval match tables of step 4 for all eight embeddings, at
+`runs/<run>_seed<s>/alex_match/test_alex_match_table.csv` with `<run>` one of
+`mex_multi`, `erm_multi`, `mex_single_{eform,bandgap,gvrh}` and
+`erm_single_{eform,bandgap,gvrh}`.
+
+```bash
+bash scripts/eval/run_screening.sh          # SEEDS="0 1 2" by default
+```
+
+This runs, in order:
+
+| script | what it computes |
+|---|---|
+| `screening_metrics.py` | on the held-out library with physical bulk moduli (4,773 structures): front size, recall, precision, F1, enrichment, IGD+, HV ratio, recall@N at a matched shortlist size, and the hull energies of the selected structures, for the four conventions, the compliant wide-gap convention `(min, max, min)`, and a sweep over band-gap targets (0.5-4 eV, bulk modulus maximized) and bulk-modulus targets (10-300 GPa, band gap at 1.4 eV) |
+| `screening_chemistry.py` | every true-front structure with formula, space group, hull energy and the number of seeds in which each variant recovers it; metal, chemical-family and on-hull shares of the true fronts and of each variant's selections |
+| `gap_error_by_range.py` | band-gap MAE and bias (predicted minus DFT) split by the DFT band gap, and the share of metals predicted with a gap above 1 eV |
+| `screening_figures.py` | the objective sweep, the recovered structures in (E_g, K_VRH), and hull energies and chemical families of the selections |
+| `analogue_search.py` | for each embedding, the share of retrieved neighbours within 0.1 eV/atom in E_form, 0.3 eV in E_g and 0.1 in log10 K_VRH of the query (precision, with a bootstrap interval over queries), the share of queries with at least one such analogue (hit rate), the two-property count, tighter and looser tolerances, and a 200-draw random baseline |
+
+Outputs go to `results/screening/` (`per_seed.csv`, `SUMMARY.md`,
+`candidates_<objective>.csv`, `chemistry.csv`, `gap_error_summary.csv`,
+`metal_gap_share.csv`, `figures/`) and `results/analogue_search/`
+(`analogue_search.csv`, `analogue_tolerance.csv`). `screening_metrics.py` reads
+formulas, space groups and hull energies from `data/all_with_180.csv`.
+
 ## A bug worth knowing about
 
 `docs/VALIDATION_BUG.md` documents a shape-broadcasting error in the original
@@ -379,7 +416,7 @@ MatterGen, based on the Materials Project. See `LICENSE`.
 
 ```bibtex
 @article{dasgupta2026mulproperties,
-  title  = {Inverse Design of Crystalline Materials via Joint Multi-Property Training},
+  title  = {Joint Multi-Property Training for High-Throughput Screening of Crystalline Materials},
   author = {Das Gupta, Dipannoy and Chevva, Ram Linga Reddy and Dey, Sourin and
             Omee, Sadman Sadeed and Feng, Ying and Tao, Liang and
             Erfanshekooh, Hossein and Hu, Jianjun},
